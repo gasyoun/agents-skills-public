@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "first_command": "python3 -B example/replay.py after",
+  "first_expected": "count 2",
+  "source": "synthetic/example#1",
+  "goal": "Count unique events",
+  "baseline": "3 per batch",
+  "window": "one batch",
+  "target": "2 per batch",
+  "environment": "Python 3.9+ stdlib",
+  "permissions": "local synthetic only",
+  "cost_limit": "0",
+  "entry": "PACK.md",
+  "deepseek": "DEEPSEEK.md",
+  "preflight": "PACK.md",
+  "rollback": "PACK.md",
+  "stop": "Unexpected output or missing control",
+  "prevention": "Keep duplicate and empty input regression controls",
+  "deploy": false,
+  "assets": {
+    "DEEPSEEK.md": "4fa265cccfab762a7e6410524cc5c66f6ddc3b2a4b346f68a69d48f9c1295e57",
+    "PACK.md": "cd489942f06d514262c7f6ac5e26e708ae0fca9a06164167bceaccb53f992421",
+    "replay.py": "479f998a3b6a549751726da9022e43e0c2502482b76e8bd8dcc4da0b1a1d5f56"
+  },
+  "tasks": [
+    {
+      "id": "COUNT",
+      "owner": "author",
+      "reviewer": "reviewer",
+      "reserve": "alternate",
+      "repo": "synthetic/example",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": "example/replay.py",
+      "outcome": "Count each event only once",
+      "resume": "After a matching fresh source snapshot",
+      "depends": [],
+      "not_applicable": {
+        "consumer": "Isolated example has no downstream service",
+        "derived": "No generated artifacts in this example",
+        "restart": "Stateless example has no persistent state"
+      },
+      "checks": [
+        {
+          "id": "before",
+          "kind": "before",
+          "expected": "count 3",
+          "rc": 1,
+          "argv": [
+            "python3",
+            "-B",
+            "example/replay.py",
+            "before"
+          ],
+          "fixture": "replay.py",
+          "cwd": "."
+        },
+        {
+          "id": "after",
+          "kind": "after",
+          "expected": "count 2",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "example/replay.py",
+            "after"
+          ],
+          "fixture": "replay.py",
+          "cwd": "."
+        },
+        {
+          "id": "negative",
+          "kind": "negative",
+          "expected": "count 0",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "example/replay.py",
+            "negative"
+          ],
+          "fixture": "replay.py",
+          "cwd": "."
+        }
+      ]
+    }
+  ]
+}
