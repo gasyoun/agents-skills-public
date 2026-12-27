@@ -7,7 +7,11 @@ Claude Code / OpenCode / Codex), carved out of the private umbrella monorepo
 `agents-skills` (676 skills, private). **314 of 315** in-scope skills passed the audit and are
 published here; 1 stays private (carried a personal email address).
 
-## What's inside (11 groups)
+## Standalone playbooks added after the initial audit
+
+- [dots-end-to-end](meta-harness/dots-end-to-end/SKILL.md) — полный пакет в GitHub. Includes a reusable task template, executable example, independent verification and rollback. No private repository access required.
+
+## Original audit inventory (11 groups)
 
 | Group | Skills | What's inside |
 |---|---|---|
