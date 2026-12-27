@@ -1,0 +1,244 @@
+"""Offline evidence checks. No network, credentials, dispatch or command execution."""
+import argparse
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+PHASES = ("PLAN", "PUBLISH", "CLAIM", "START", "VERIFY", "MERGE", "DEPLOY", "DONE")
+KINDS = {"before", "after", "negative", "consumer", "derived", "restart"}
+PIN = re.compile("[0-9a-f]{40}")
+
+
+def need(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def unique(rows):
+    obj = dict(rows)
+    need(len(obj) == len(rows), "duplicate JSON field")
+    return obj
+
+
+def bad_number(value):
+    raise ValueError("non-finite number")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique,
+                      parse_constant=bad_number, parse_float=bad_number)
+
+
+def fields(obj, names):
+    need(type(obj) is dict, "object required")
+    for name in names.split():
+        s = obj.get(name)
+        need(isinstance(s, str) and s.strip().lstrip("@").casefold() not in
+             ("", "?", "-", "none", "n/a", "unknown", "todo", "tbd"), "missing " + name)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def local(root, name):
+    p = (root / name).resolve()
+    need(not Path(name).is_absolute() and root in p.parents and p.is_file(),
+         "missing or out-of-pack file: " + name)
+    return p
+
+
+def key(value):
+    return value.strip().lstrip("@").casefold()
+
+
+def indexed(rows):
+    need(isinstance(rows, list) and rows, "empty inventory")
+    out = {}
+    for row in rows:
+        fields(row, "id")
+        i = row["id"]
+        need(re.fullmatch(r"[A-Za-z0-9_.-]+", i) and i not in out, "invalid/duplicate ID " + i)
+        out[i] = row
+    return out
+
+
+def plan(root, draft=None):
+    source = root / "pack.json"
+    data = read(source)
+    fields(data, "source goal baseline window target environment permissions cost_limit "
+           "entry deepseek preflight rollback stop prevention first_command first_expected")
+    need(type(data["schema"]) is int and data["schema"] == 1, "unknown schema")
+    need(type(data["deploy"]) is bool, "deploy must be boolean")
+    assets = data["assets"]
+    need(isinstance(assets, dict) and assets, "assets required")
+    need(len({data["entry"], data["deepseek"]}) == 2, "missing cold-start brief")
+    for name, digest in assets.items():
+        need(local(root, name).stat().st_size > 0 and sha(local(root, name).read_bytes()) == digest, "changed asset " + name)
+    need(assets[data["entry"]] != assets[data["deepseek"]], "brief duplicates entry")
+    for name in ("entry", "deepseek", "preflight", "rollback"):
+        need(data[name] in assets, "unbound " + name)
+    tasks = indexed(data["tasks"])
+    if draft is not None:
+        raw = draft.read_bytes()
+        need(raw == local(root, data["entry"]).read_bytes(), "different draft")
+        ids = re.findall(r"^### \[ \] ([^ |]+) \|", raw.decode("utf-8"), re.M)
+        need(len(ids) == len(tasks) and set(ids) == set(tasks), "draft/task mismatch")
+    prior = set()
+    for ident, task in tasks.items():
+        fields(task, "owner reviewer reserve repo sha base scope outcome resume")
+        for name in ("sha", "base"):
+            need(PIN.fullmatch(task[name]) and int(task[name], 16), "bad source pin")
+        need(len({key(task[n]) for n in ("owner", "reviewer", "reserve")}) == 3,
+             "independent reviewer and reserve required")
+        deps = task["depends"]
+        need(isinstance(deps, list) and len(set(deps)) == len(deps) and set(deps) <= prior,
+             "missing, cyclic or unordered dependency: " + ident)
+        checks = indexed(task["checks"])
+        kinds = set()
+        for row in checks.values():
+            fields(row, "kind expected fixture cwd")
+            need(row["fixture"] in assets, "unbound fixture")
+            need(type(row["rc"]) is int and 0 <= row["rc"] <= 255, "bad rc")
+            need(isinstance(row["argv"], list) and row["argv"] and all(
+                type(a) is str and a.strip() for a in row["argv"]), "missing argv")
+            kinds.add(row["kind"])
+        need(kinds <= KINDS, "unknown check type")
+        waived = task["not_applicable"]
+        need(isinstance(waived, dict) and set(waived) == KINDS - kinds and
+             not set(waived) & {"negative", "after"}, "incomplete check matrix " + ident)
+        if data["deploy"]:
+            need("consumer" in kinds, "consumer check required for deployment")
+        for name in waived:
+            fields(waived, name)
+            need(len(waived[name].strip()) >= 16, "explain omission " + name)
+        prior.add(ident)
+    return data, tasks, sha(source.read_bytes())
+
+
+def check(root, phase, receipt=None, task_id=None, draft=None):
+    need(phase in PHASES, "bad phase")
+    data, tasks, digest = plan(root, draft)
+    if phase == "PLAN":
+        return digest
+    ev = read(receipt or root / "receipt.json")
+    need(ev["pack_sha256"] == digest, "stale pack")
+    def proof(row):
+        fields(row, "file sha256 utc")
+        p = local(root, row["file"])
+        need(p.stat().st_size and sha(p.read_bytes()) == row["sha256"], "bad evidence")
+        stamp = datetime.strptime(row["utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        need(stamp <= datetime.now(timezone.utc), "future evidence")
+    cold = ev["cold"]
+    fields(cold, "author reader model first_command")
+    need(key(cold["author"]) != key(cold["reader"]) and cold["fresh_session"] is True
+         and cold["questions"] == [] and cold["status"] == "PASS", "cold start missing")
+    need(cold["first_command"] == data["first_command"] and cold["rc"] == 0
+         and type(cold["rc"]) is int and cold["actual"] == data["first_expected"],
+         "first command or observation mismatch")
+    proof(cold)
+    if phase == "PUBLISH":
+        return digest
+    need(task_id in tasks, "select a task with --task")
+    needed = {task_id}
+    for i in reversed(tasks):
+        if i in needed:
+            needed.update(tasks[i]["depends"])
+    for i in tasks:
+        if i in needed:
+            validate_step(tasks[i], ev["tasks"][i], phase if i == task_id else "MERGE",
+                          data["deploy"], proof)
+    return digest
+
+
+def validate_step(t, r, phase, deploy, evidence):
+    fields(r, "attempt generation")
+    need(r["sha"] == t["sha"] and r["owner"] == t["owner"], "stale task/owner")
+    need(r["ready"] is True and r["exclusive"] is True, "preflight or scope")
+
+    def proof(row, expected=None):
+        need(row["task"] == t["id"] and row["sha"] == (expected or t["sha"])
+             and row["attempt"] == r["attempt"] and row["generation"] == r["generation"],
+             "wrong task, attempt, generation or SHA")
+        evidence(row)
+
+    def utc(value):
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+    expiry = utc(r["expires"])
+    proof(r["preflight"])
+    if phase in ("CLAIM", "START"):
+        need(expiry > datetime.now(timezone.utc), "expired authority")
+        if phase == "START":
+            need(r["claimed"] is True, "no claim")
+            proof(r["claim"])
+        return
+    need(r["claimed"] is True, "missing claim")
+    proof(r["claim"])
+    proof(r["start"])
+    need(utc(r["preflight"]["utc"]) <= utc(r["claim"]["utc"]) <= utc(r["start"]["utc"]) < expiry,
+         "start outside authority")
+    checks, results = indexed(t["checks"]), indexed(r["results"])
+    need(set(checks) == set(results), "missing or unexpected results")
+    for i, c in checks.items():
+        v = results[i]
+        pin = t["base"] if c["kind"] == "before" else t["sha"]
+        need(v["sha"] == pin and v["argv"] == c["argv"] and type(v["rc"]) is int
+             and v["rc"] == c["rc"] and v["actual"] == c["expected"]
+             and type(v["executed"]) is int and v["executed"] > 0
+             and type(v["skipped"]) is int and v["skipped"] == 0, "failed " + i)
+        proof(v, pin)
+    if phase == "VERIFY":
+        return  # delivered for independent review, not accepted
+    fields(r, "reviewer executor_family reviewer_family")
+    need(r["reviewer"] in (t["reviewer"], t["reserve"]) and
+         key(r["executor_family"]) != key(r["reviewer_family"]), "review independence")
+    need(r["accepted"] is True and r["ci"] == "PASS", "review or CI pending")
+    need(r["acceptance"]["sha"] == t["sha"] and r["ci_log"]["sha"] == t["sha"],
+         "stale review or CI")
+    proof(r["acceptance"])
+    proof(r["ci_log"])
+    if phase == "MERGE":
+        return
+    fields(r, "target")
+    need(PIN.fullmatch(r["target"]) and int(r["target"], 16), "unknown target")
+    need(r["readback"]["sha"] == r["target"] and r["readback"]["source"] == t["sha"],
+         "target readback")
+    proof(r["readback"], r["target"])
+    if deploy:
+        need(r["authorized"] is True and r["rollback_tested"] is True, "deployment held")
+        proof(r["recovery"], r["target"])
+        until = utc(r["deploy_expires"])
+        if phase == "DEPLOY":
+            need(datetime.now(timezone.utc) < until, "expired deploy authority")
+        if phase == "DONE":
+            need(r["installed"] == r["target"] and r["effect"] == "PASS" and r["runtime"]["sha"] == r["target"], "target mismatch")
+            proof(r["runtime"], r["target"])
+            need(utc(r["runtime"]["utc"]) < until, "deployment outside authority")
+    else:
+        need(phase != "DEPLOY", "no deployment in scope")
+    return
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root", type=Path)
+    p.add_argument("phase", choices=PHASES)
+    p.add_argument("--receipt", type=Path)
+    p.add_argument("--task")
+    p.add_argument("--draft", type=Path)
+    a = p.parse_args()
+    try:
+        digest = check(a.root.resolve(), a.phase, a.receipt, a.task, a.draft)
+    except (ValueError, OSError, KeyError, TypeError, RecursionError, RuntimeError) as e:
+        print("INCOMPLETE:", e, file=sys.stderr)
+        return 2
+    print("CONSISTENT_ONLY", a.phase, digest)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

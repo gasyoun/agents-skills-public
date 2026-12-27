@@ -1,8 +1,9 @@
 {
   "version": 1,
-  "generated_utc": "2026-12-25T13:37Z",
+  "generated_utc": "2026-12-27T17:33Z",
   "verdict": "tests",
   "tests": {
-    "tools/test_manifest_gate.py": "unreviewed"
+    "tools/test_manifest_gate.py": "unreviewed",
+    "tools/test_dots_pack.py": "unreviewed"
   }
 }
