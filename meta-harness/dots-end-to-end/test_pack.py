@@ -63,11 +63,24 @@ class PackTests(unittest.TestCase):
     def test_transitive(self):
         self.spec["tasks"].insert(0, dict(self.task, id="PRE"))
         self.task["depends"] = ["PRE"]
+        path = self.root / self.spec["entry"]
+        path.write_text(path.read_text(encoding="utf-8") +
+                        "### [ ] PRE | author | reviewer | -\n", encoding="utf-8")
+        self.spec["assets"][self.spec["entry"]] = pack.sha(path.read_bytes())
         self.save()
         self.ev["pack_sha256"] = pack.sha((self.root / "pack.json").read_bytes())
-        self.ev["tasks"]["PRE"] = dict(self.r, results=[], reviewer_family="A")
-        with self.assertRaises(ValueError):
+        pre = copy.deepcopy(self.r)
+        for name in "preflight claim start acceptance ci_log readback recovery runtime".split():
+            pre[name]["task"] = "PRE"
+        for row in pre["results"]:
+            row["task"] = "PRE"
+        pre["reviewer_family"] = "A"
+        self.ev["tasks"]["PRE"] = pre
+        self.run_gate("PLAN")
+        with self.assertRaisesRegex(ValueError, "review independence"):
             self.run_gate("START")
+        pre["reviewer_family"] = "B"
+        self.run_gate("START")
 
     def test_alias(self):
         self.spec["deepseek"] = "./PACK.md"
@@ -145,6 +158,114 @@ class PackTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "-B", str(self.root / "replay.py"), row["kind"]],
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual((result.returncode, result.stdout.strip()), (row["rc"], row["expected"]))
+
+    def test_entry_matrix_without_draft(self):
+        path = self.root / self.spec["entry"]
+        clean = path.read_text(encoding="utf-8")
+        heading = "### [ ] COUNT | author | reviewer | -\n"
+        fenced = (
+            "```md\n" + heading + "```\n",
+            "~~~md\n" + heading + "~~~\n",
+            "````md\n```\n" + heading + "````\n",
+            "~~~md\n```\n" + heading + "~~~\n",
+            "  ```md\n" + heading + "  ```\n",
+            "```md\n```not-a-close\n" + heading + "```\n",
+            "    " + heading,
+            "\t" + heading,
+            "```md\n<!--\n" + heading + "```\n",
+        )
+        comments = (
+            "<!--\n" + heading + "-->\n",
+            "<!-- " + heading.strip() + " -->\n",
+            "note <!--\n" + heading + "--> <!--second\n" + heading + "-->\n",
+            "<!--\n```md\n-->\n<!--\n" + heading + "-->\n",
+            "### [ ] COUNT <!-- | author | reviewer | - -->\n",
+        )
+        def bind(entry):
+            path.write_text(entry, encoding="utf-8")
+            self.spec["assets"][self.spec["entry"]] = pack.sha(path.read_bytes())
+            self.save()
+            self.ev["pack_sha256"] = pack.sha((self.root / "pack.json").read_bytes())
+
+        for bad in (
+            "Hash-pinned entry with no task heading.\n",
+            clean + heading,
+            clean.replace("### [ ] COUNT", "### [ ] OTHER"),
+            clean + "### [ ] EXTRA | author | reviewer | -\n",
+            *fenced,
+            *comments,
+        ):
+            bind(bad)
+            for phase in ("PLAN", "PUBLISH"):
+                with self.subTest(phase=phase, entry=bad):
+                    with self.assertRaisesRegex(ValueError, "entry/task mismatch"):
+                        self.run_gate(phase)
+        for example in (*fenced, *comments):
+            bind(example + clean)
+            for phase in ("PLAN", "PUBLISH"):
+                with self.subTest(phase=phase, example=example):
+                    self.assertEqual(self.run_gate(phase), self.ev["pack_sha256"])
+        inline = clean.replace(heading, heading.rstrip("\n") + " <!-- note -->\n")
+        bind(inline + "<!--\n" + heading + "-->\n")
+        for phase in ("PLAN", "PUBLISH"):
+            self.assertEqual(self.run_gate(phase), self.ev["pack_sha256"])
+
+        noncanonical = (
+            ("<pre>\n" + heading + "</pre>\n", "unsupported raw HTML block"),
+            ("<div>\n" + heading + "</div>\n", "unsupported raw HTML block"),
+            ("<textarea>\n" + heading + "</textarea>\n", "unsupported raw HTML block"),
+            ("<![CDATA[\n" + heading + "]]>\n", "unsupported raw HTML block"),
+            ("<?xml\n" + heading + "?>\n", "unsupported raw HTML block"),
+            ("<div>note</div>\n\n" + clean, "unsupported raw HTML block"),
+            ("prefix\u2028" + heading, "unsupported line separator"),
+            ("prefix\v" + heading, "unsupported line separator"),
+            ("```bad`info\n" + heading, "unsupported backtick fence info"),
+        )
+        for entry, reason in noncanonical:
+            bind(entry)
+            for phase in ("PLAN", "PUBLISH"):
+                with self.subTest(phase=phase, entry=entry):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        self.run_gate(phase)
+        valid = (
+            clean.replace("\n", "\r\n"),
+            clean.replace("\n", "\r"),
+            "Literal `<pre>` in prose.\n" + clean,
+            "```html\n<pre>\n" + heading + "</pre>\n```\n" + clean,
+            "<!--\n<div>\n" + heading + "</div>\n-->\n" + clean,
+        )
+        for entry in valid:
+            bind(entry)
+            for phase in ("PLAN", "PUBLISH"):
+                with self.subTest(phase=phase, entry=entry):
+                    self.assertEqual(self.run_gate(phase), self.ev["pack_sha256"])
+
+    def test_flash_entry_order_uses_structural_parser(self):
+        root = self.root / "flash"
+        shutil.copytree(Path(__file__).parent / "template", root)
+        data = pack.read(root / "pack.json")
+        entry = root / data["entry"]
+        clean = entry.read_text(encoding="utf-8")
+        first, second, *_ = [line for line in clean.splitlines()
+                             if line.startswith("### [ ] ")]
+
+        def bind(text):
+            entry.write_text(text, encoding="utf-8")
+            data["assets"][data["entry"]] = pack.sha(entry.read_bytes())
+            (root / "pack.json").write_text(json.dumps(data), encoding="utf-8")
+
+        bind(clean)
+        pack.plan(root)
+        bind("<!--\n" + second + "\n-->\n" + "~~~md\n" + first + "\n~~~\n" + clean)
+        pack.plan(root)
+        hidden = clean.replace(first, "<!--\n" + first + "\n-->", 1)
+        reordered = clean.replace(first, "REORDER_MARK", 1).replace(
+            second, first, 1).replace("REORDER_MARK", second, 1)
+        for bad in (hidden, reordered):
+            bind(bad)
+            with self.subTest(entry=bad):
+                with self.assertRaisesRegex(ValueError, "entry order mismatch"):
+                    pack.plan(root)
 
     def test_duplicate(self):
         (self.root / "pack.json").write_text('{"id": 1, "id": 2}')
