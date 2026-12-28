@@ -240,6 +240,33 @@ class PackTests(unittest.TestCase):
                 with self.subTest(phase=phase, entry=entry):
                     self.assertEqual(self.run_gate(phase), self.ev["pack_sha256"])
 
+    def test_flash_entry_order_uses_structural_parser(self):
+        root = self.root / "flash"
+        shutil.copytree(Path(__file__).parent / "template", root)
+        data = pack.read(root / "pack.json")
+        entry = root / data["entry"]
+        clean = entry.read_text(encoding="utf-8")
+        first, second, *_ = [line for line in clean.splitlines()
+                             if line.startswith("### [ ] ")]
+
+        def bind(text):
+            entry.write_text(text, encoding="utf-8")
+            data["assets"][data["entry"]] = pack.sha(entry.read_bytes())
+            (root / "pack.json").write_text(json.dumps(data), encoding="utf-8")
+
+        bind(clean)
+        pack.plan(root)
+        bind("<!--\n" + second + "\n-->\n" + "~~~md\n" + first + "\n~~~\n" + clean)
+        pack.plan(root)
+        hidden = clean.replace(first, "<!--\n" + first + "\n-->", 1)
+        reordered = clean.replace(first, "REORDER_MARK", 1).replace(
+            second, first, 1).replace("REORDER_MARK", second, 1)
+        for bad in (hidden, reordered):
+            bind(bad)
+            with self.subTest(entry=bad):
+                with self.assertRaisesRegex(ValueError, "entry order mismatch"):
+                    pack.plan(root)
+
     def test_duplicate(self):
         (self.root / "pack.json").write_text('{"id": 1, "id": 2}')
         with self.assertRaises(ValueError):
