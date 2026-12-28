@@ -66,6 +66,42 @@ def indexed(rows):
     return out
 
 
+def entry_task_ids(raw):
+    """Read canonical task headings outside code fences and HTML comments."""
+    text = raw.decode("utf-8")
+    need(not re.search(r"[\v\f\x1c-\x1e\x85\u2028\u2029]", text),
+         "unsupported line separator in entry")
+    fence = None
+    comment = False
+    ids = []
+    for line in re.split(r"\r\n?|\n", text):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence is not None:
+            if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                    and not marker[2].strip()):
+                fence = None
+            continue
+        if not comment and marker:
+            need(marker[1][0] != "`" or "`" not in marker[2],
+                 "unsupported backtick fence info in entry")
+            fence = marker[1]
+            continue
+        if not comment and line.startswith(("    ", "\t")):
+            continue
+        visible = "" if comment else line.split("<!--", 1)[0]
+        need(not re.match(r"^ {0,3}<(?:/?[A-Za-z][A-Za-z0-9-]*(?:[ \t/>]|$)|[!?])",
+                          visible), "unsupported raw HTML block in entry; use fenced text")
+        for token in re.findall(r"<!--|-->", line):
+            if token == "<!--" and not comment:
+                comment = True
+            elif token == "-->" and comment:
+                comment = False
+        heading = re.match(r"^### \[ \] ([^ |]+) \|", visible)
+        if heading:
+            ids.append(heading[1])
+    return ids
+
+
 def plan(root, draft=None):
     source = root / "pack.json"
     data = read(source)
@@ -82,11 +118,11 @@ def plan(root, draft=None):
     for name in ("entry", "deepseek", "preflight", "rollback"):
         need(data[name] in assets, "unbound " + name)
     tasks = indexed(data["tasks"])
+    raw = local(root, data["entry"]).read_bytes()
     if draft is not None:
-        raw = draft.read_bytes()
-        need(raw == local(root, data["entry"]).read_bytes(), "different draft")
-        ids = re.findall(r"^### \[ \] ([^ |]+) \|", raw.decode("utf-8"), re.M)
-        need(len(ids) == len(tasks) and set(ids) == set(tasks), "draft/task mismatch")
+        need(draft.read_bytes() == raw, "different draft")
+    ids = entry_task_ids(raw)
+    need(len(ids) == len(tasks) and set(ids) == set(tasks), "entry/task mismatch")
     prior = set()
     for ident, task in tasks.items():
         fields(task, "owner reviewer reserve repo sha base scope outcome resume")
