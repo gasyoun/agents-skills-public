@@ -1,0 +1,31 @@
+{
+  "pack_sha256": "95b6cab99316cf0d58c742654c9c149dddac3f94614881b09793d107f2c7ddd2",
+  "owner": "author",
+  "model": "deepseek-v4.1-flash",
+  "provider": "opencode-go",
+  "released": true,
+  "observed": "2025-01-01T00:00:00Z",
+  "expires": "2099-01-01T00:00:00Z",
+  "tasks": {
+    "INPUT": {
+      "status": "READY",
+      "accessible": true,
+      "free": true
+    },
+    "LABEL": {
+      "status": "READY",
+      "accessible": true,
+      "free": true
+    },
+    "EMPTY": {
+      "status": "READY",
+      "accessible": true,
+      "free": true
+    },
+    "COUNT": {
+      "status": "READY",
+      "accessible": true,
+      "free": true
+    }
+  }
+}
