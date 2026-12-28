@@ -66,6 +66,76 @@ def indexed(rows):
     return out
 
 
+PROFILE = "deepseek-flash-v1"
+
+
+def validate(data, tasks):
+    need(data.get("profile") == PROFILE, "Flash profile required")
+    fields(data, "model provider beneficiary")
+    need(type(data["training"]) is bool, "training must be boolean")
+    for t in tasks.values():
+        fields(t, "avoid stop recovery pitfall")
+        need(type(t["difficulty"]) is int and 1 <= t["difficulty"] <= 10,
+                  "difficulty must be 1..10")
+        need(type(t["steps"]) is list and t["steps"], "steps required")
+        for step in t["steps"]:
+            fields({"step": step}, "step")
+    # Stable minimum among dependencies that have already appeared in the plan.
+    seen = set()
+    for i, t in tasks.items():
+        ready = (x["difficulty"] for k, x in tasks.items()
+                 if k not in seen and set(x["depends"]) <= seen)
+        need(t["difficulty"] == min(ready), "easier task available before " + i)
+        seen.add(i)
+
+
+def instant(value):
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def preview(root, state, now):
+    data, tasks, digest = plan(root)
+    need(data.get("profile") == PROFILE, "Flash profile required")
+    need(state["pack_sha256"] == digest, "stale pack")
+    need(instant(state["observed"]) <= now < instant(state["expires"]), "stale clock")
+    fields(state, "owner model provider")
+    need(all(state[k] == data[k] for k in ("model", "provider")), "model mismatch")
+    rows = state["tasks"]
+    need(type(rows) is dict and set(rows) == set(tasks), "incomplete snapshot")
+    active, ready = [], []
+    for i, t in tasks.items():
+        r = rows[i]
+        need(type(r) is dict, "invalid status record")
+        need(r["status"] in ("READY", "ACTIVE", "HOLD", "ACCEPTED", "BLOCKED", "UNKNOWN"),
+                  "bad status")
+        if r["status"] == "ACCEPTED":
+            fields(r, "proof")
+            need(r["sha"] == t["sha"], "stale acceptance")
+            need(all(rows[d]["status"] == "ACCEPTED" for d in t["depends"]), "dependency gap")
+        if key(t["owner"]) != key(state["owner"]):
+            continue
+        if r["status"] in ("ACTIVE", "UNKNOWN"):
+            fields(r, "attempt generation")
+            active.append(i)
+        if (r["status"] == "READY" and r["accessible"] is True and r["free"] is True
+                and all(rows[d]["status"] == "ACCEPTED" for d in t["depends"])):
+            need("attempt" not in r and "generation" not in r, "unresolved READY attempt")
+            ready.append(i)
+    need(len(active) <= 1, "ambiguous attempts")
+    ready.sort(key=lambda i: tasks[i]["difficulty"])
+    result = dict(pack_sha256=digest, training=data["training"], dispatch=False)
+    if active:
+        i = active[0]
+        r = rows[i]
+        return dict(result, action="RECONCILE", id=i, attempt=r["attempt"], generation=r["generation"])
+    if state["released"] is not True or not ready:
+        return dict(result, action="HOLD", reason="release or eligible work missing")
+    i = ready.pop(0)
+    return dict(result, action="PREVIEW", task=tasks[i], reserves=ready[:2],
+                shortage=max(0, 2-len(ready)), brief=data["deepseek"],
+                constraints={k: data[k] for k in ("permissions", "cost_limit", "stop", "environment")})
+
+
 def plan(root, draft=None):
     source = root / "pack.json"
     data = read(source)
@@ -116,6 +186,11 @@ def plan(root, draft=None):
             fields(waived, name)
             need(len(waived[name].strip()) >= 16, "explain omission " + name)
         prior.add(ident)
+    if "profile" in data:
+        validate(data, tasks)
+        entry = local(root, data["entry"]).read_text(encoding="utf-8")
+        ids = re.findall(r"^### \[ \] ([^ |]+) \|", entry, re.M)
+        need(ids == list(tasks), "entry order mismatch")
     return data, tasks, sha(source.read_bytes())
 
 
@@ -124,6 +199,7 @@ def check(root, phase, receipt=None, task_id=None, draft=None):
     data, tasks, digest = plan(root, draft)
     if phase == "PLAN":
         return digest
+    need(data.get("training") is not True, "training preview only")
     ev = read(receipt or root / "receipt.json")
     need(ev["pack_sha256"] == digest, "stale pack")
     def proof(row):
@@ -140,9 +216,15 @@ def check(root, phase, receipt=None, task_id=None, draft=None):
          and type(cold["rc"]) is int and cold["actual"] == data["first_expected"],
          "first command or observation mismatch")
     proof(cold)
+    if data.get("profile") == PROFILE:
+        need(cold["model"] == data["model"] and cold["provider"] == data["provider"],
+             "cold model or provider mismatch")
     if phase == "PUBLISH":
         return digest
     need(task_id in tasks, "select a task with --task")
+    if data.get("profile") == PROFILE:
+        for k in ("model", "provider"):
+            need(ev["tasks"][task_id][k] == data[k], "wrong execution " + k)
     needed = {task_id}
     for i in reversed(tasks):
         if i in needed:
@@ -230,8 +312,14 @@ def main():
     p.add_argument("--receipt", type=Path)
     p.add_argument("--task")
     p.add_argument("--draft", type=Path)
+    p.add_argument("--snapshot", type=Path, help="PLAN only: preview one Flash card without dispatch")
     a = p.parse_args()
     try:
+        if a.snapshot:
+            need(a.phase == "PLAN" and not (a.draft or a.receipt or a.task), "snapshot needs PLAN alone")
+            result = preview(a.root.resolve(), read(a.snapshot), datetime.now(timezone.utc))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["action"] == "PREVIEW" else 2
         digest = check(a.root.resolve(), a.phase, a.receipt, a.task, a.draft)
     except (ValueError, OSError, KeyError, TypeError, RecursionError, RuntimeError) as e:
         print("INCOMPLETE:", e, file=sys.stderr)

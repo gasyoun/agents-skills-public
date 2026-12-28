@@ -1,0 +1,292 @@
+{
+  "schema": 1,
+  "first_command": "python3 -B template/check.py input after",
+  "first_expected": "rows=3",
+  "source": "synthetic/report",
+  "goal": "Count unique events",
+  "baseline": "3 per batch",
+  "window": "one batch",
+  "target": "2 per batch",
+  "environment": "Python 3.9+ stdlib",
+  "permissions": "local synthetic only",
+  "cost_limit": "0",
+  "entry": "PACK.md",
+  "deepseek": "DEEPSEEK.md",
+  "preflight": "PACK.md",
+  "rollback": "PACK.md",
+  "stop": "Unexpected output or missing control",
+  "prevention": "Keep duplicate and empty input regression controls",
+  "deploy": false,
+  "assets": {
+    "DEEPSEEK.md": "c5fd1e94ae77cdefaffabe5cf827204663b41b94a098625e4c5564b10c31fdd4",
+    "PACK.md": "374017a8b8d61deeea8451877bb13a130d9edda66060abf81722a6263eb8e621",
+    "check.py": "2ced1fff816d1bca3c8877525ad8c9d8e92dcf3ece0f410deaaadf42efd838d2"
+  },
+  "tasks": [
+    {
+      "id": "INPUT",
+      "owner": "author",
+      "reviewer": "reviewer",
+      "reserve": "alternate",
+      "repo": "synthetic/example",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": "template/check.py (read only)",
+      "outcome": "Verify the three input rows",
+      "resume": "After a matching fresh source snapshot",
+      "depends": [],
+      "not_applicable": {
+        "consumer": "Isolated example has no downstream service",
+        "derived": "No generated artifacts in this example",
+        "restart": "Stateless example has no persistent state",
+        "before": "Read-only baseline without an earlier defect"
+      },
+      "checks": [
+        {
+          "id": "after",
+          "kind": "after",
+          "expected": "rows=3",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "input",
+            "after"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        },
+        {
+          "id": "negative",
+          "kind": "negative",
+          "expected": "rows=0",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "input",
+            "negative"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        }
+      ],
+      "difficulty": 1,
+      "avoid": "No network calls or source changes",
+      "stop": "Unexpected stdout or exit code",
+      "recovery": "Save stdout and stderr, reopen the original fixture",
+      "pitfall": "A zero exit code alone does not prove INPUT",
+      "steps": [
+        "Inspect the fixed input for INPUT",
+        "Compare stdout and exit code for each case",
+        "Record the result and the negative control"
+      ]
+    },
+    {
+      "id": "LABEL",
+      "owner": "author",
+      "reviewer": "reviewer",
+      "reserve": "alternate",
+      "repo": "synthetic/example",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": "template/check.py (read only)",
+      "outcome": "Verify the report heading",
+      "resume": "After a matching fresh source snapshot",
+      "depends": [],
+      "not_applicable": {
+        "consumer": "Isolated example has no downstream service",
+        "derived": "No generated artifacts in this example",
+        "restart": "Stateless example has no persistent state",
+        "before": "Read-only baseline without an earlier defect"
+      },
+      "checks": [
+        {
+          "id": "after",
+          "kind": "after",
+          "expected": "label=Unique",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "label",
+            "after"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        },
+        {
+          "id": "negative",
+          "kind": "negative",
+          "expected": "label=absent",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "label",
+            "negative"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        }
+      ],
+      "difficulty": 2,
+      "avoid": "No network calls or source changes",
+      "stop": "Unexpected stdout or exit code",
+      "recovery": "Save stdout and stderr, reopen the original fixture",
+      "pitfall": "A zero exit code alone does not prove LABEL",
+      "steps": [
+        "Inspect the fixed input for LABEL",
+        "Compare stdout and exit code for each case",
+        "Record the result and the negative control"
+      ]
+    },
+    {
+      "id": "EMPTY",
+      "owner": "author",
+      "reviewer": "reviewer",
+      "reserve": "alternate",
+      "repo": "synthetic/example",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": "template/check.py (read only)",
+      "outcome": "Distinguish an empty report from a populated one",
+      "resume": "After a matching fresh source snapshot",
+      "depends": [],
+      "not_applicable": {
+        "consumer": "Isolated example has no downstream service",
+        "derived": "No generated artifacts in this example",
+        "restart": "Stateless example has no persistent state",
+        "before": "Read-only baseline without an earlier defect"
+      },
+      "checks": [
+        {
+          "id": "after",
+          "kind": "after",
+          "expected": "empty=0",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "empty",
+            "after"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        },
+        {
+          "id": "negative",
+          "kind": "negative",
+          "expected": "empty=1",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "empty",
+            "negative"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        }
+      ],
+      "difficulty": 3,
+      "avoid": "No network calls or source changes",
+      "stop": "Unexpected stdout or exit code",
+      "recovery": "Save stdout and stderr, reopen the original fixture",
+      "pitfall": "A zero exit code alone does not prove EMPTY",
+      "steps": [
+        "Inspect the fixed input for EMPTY",
+        "Compare stdout and exit code for each case",
+        "Record the result and the negative control"
+      ]
+    },
+    {
+      "id": "COUNT",
+      "owner": "author",
+      "reviewer": "reviewer",
+      "reserve": "alternate",
+      "repo": "synthetic/example",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": "template/check.py (read only)",
+      "outcome": "Count distinct values",
+      "resume": "After a matching fresh source snapshot",
+      "depends": [
+        "INPUT"
+      ],
+      "not_applicable": {
+        "consumer": "Isolated example has no downstream service",
+        "derived": "No generated artifacts in this example",
+        "restart": "Stateless example has no persistent state"
+      },
+      "checks": [
+        {
+          "id": "after",
+          "kind": "after",
+          "expected": "unique=2",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "count",
+            "after"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        },
+        {
+          "id": "negative",
+          "kind": "negative",
+          "expected": "unique=0",
+          "rc": 0,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "count",
+            "negative"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        },
+        {
+          "id": "before",
+          "kind": "before",
+          "expected": "unique=3",
+          "rc": 1,
+          "argv": [
+            "python3",
+            "-B",
+            "template/check.py",
+            "count",
+            "before"
+          ],
+          "fixture": "check.py",
+          "cwd": "."
+        }
+      ],
+      "difficulty": 5,
+      "avoid": "No network calls or source changes",
+      "stop": "Unexpected stdout or exit code",
+      "recovery": "Save stdout and stderr, reopen the original fixture",
+      "pitfall": "A zero exit code alone does not prove COUNT",
+      "steps": [
+        "Inspect the fixed input for COUNT",
+        "Compare stdout and exit code for each case",
+        "Record the result and the negative control"
+      ]
+    }
+  ],
+  "profile": "deepseek-flash-v1",
+  "training": true,
+  "provider": "opencode-go",
+  "model": "deepseek-v4.1-flash",
+  "beneficiary": "report editor"
+}
