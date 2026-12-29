@@ -19,7 +19,7 @@
   "deploy": false,
   "assets": {
     "DEEPSEEK.md": "c5fd1e94ae77cdefaffabe5cf827204663b41b94a098625e4c5564b10c31fdd4",
-    "PACK.md": "374017a8b8d61deeea8451877bb13a130d9edda66060abf81722a6263eb8e621",
+    "PACK.md": "1589b8cabc75971db5cf851741756fa2c8e3b845e53326376e9f8f5ac1465131",
     "check.py": "2ced1fff816d1bca3c8877525ad8c9d8e92dcf3ece0f410deaaadf42efd838d2"
   },
   "tasks": [
