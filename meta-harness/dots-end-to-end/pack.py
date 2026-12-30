@@ -293,6 +293,8 @@ def validate_step(t, r, phase, deploy, evidence):
         if phase == "START":
             need(r["claimed"] is True, "no claim")
             proof(r["claim"])
+            need(utc(r["preflight"]["utc"]) <= utc(r["claim"]["utc"]),
+                 "claim before preflight")
         return
     need(r["claimed"] is True, "missing claim")
     proof(r["claim"])
@@ -309,6 +311,7 @@ def validate_step(t, r, phase, deploy, evidence):
              and type(v["executed"]) is int and v["executed"] > 0
              and type(v["skipped"]) is int and v["skipped"] == 0, "failed " + i)
         proof(v, pin)
+        need(utc(v["utc"]) >= utc(r["start"]["utc"]), "result before start")
     if phase == "VERIFY":
         return  # delivered for independent review, not accepted
     fields(r, "reviewer executor_family reviewer_family")
@@ -319,6 +322,9 @@ def validate_step(t, r, phase, deploy, evidence):
          "stale review or CI")
     proof(r["acceptance"])
     proof(r["ci_log"])
+    reviewed = utc(r["acceptance"]["utc"])
+    need(reviewed >= max(utc(v["utc"]) for v in results.values()),
+         "acceptance before results")
     if phase == "MERGE":
         return
     fields(r, "target")
@@ -326,6 +332,9 @@ def validate_step(t, r, phase, deploy, evidence):
     need(r["readback"]["sha"] == r["target"] and r["readback"]["source"] == t["sha"],
          "target readback")
     proof(r["readback"], r["target"])
+    observed = utc(r["readback"]["utc"])
+    need(observed >= max(reviewed, utc(r["ci_log"]["utc"])),
+         "readback before review or CI")
     if deploy:
         need(r["authorized"] is True and r["rollback_tested"] is True, "deployment held")
         proof(r["recovery"], r["target"])
@@ -335,6 +344,8 @@ def validate_step(t, r, phase, deploy, evidence):
         if phase == "DONE":
             need(r["installed"] == r["target"] and r["effect"] == "PASS" and r["runtime"]["sha"] == r["target"], "target mismatch")
             proof(r["runtime"], r["target"])
+            need(utc(r["runtime"]["utc"]) >= max(observed, utc(r["recovery"]["utc"])),
+                 "runtime before readback or recovery")
             need(utc(r["runtime"]["utc"]) < until, "deployment outside authority")
     else:
         need(phase != "DEPLOY", "no deployment in scope")

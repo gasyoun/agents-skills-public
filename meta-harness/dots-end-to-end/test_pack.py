@@ -53,6 +53,32 @@ class PackTests(unittest.TestCase):
         (self.root / "receipt.json").write_text(json.dumps(self.ev))
         return pack.check(self.root, phase, task_id="COUNT")
 
+    def test_reversed_receipts(self):
+        later = "2025-01-01T00:00:01Z"
+        for phase, field, pattern in (
+            ("START", "preflight", "claim before preflight"),
+            ("VERIFY", "start", "result before start"),
+            ("MERGE", "results", "acceptance before results"),
+            ("DONE", "acceptance", "readback before review or CI"),
+            ("DONE", "ci_log", "readback before review or CI"),
+            ("DONE", "readback", "runtime before readback or recovery"),
+            ("DONE", "recovery", "runtime before readback or recovery"),
+        ):
+            with self.subTest(phase=phase, field=field):
+                row = copy.deepcopy(self.r)
+                (row[field][-1] if field == "results" else row[field])["utc"] = later
+                self.ev["tasks"]["COUNT"] = row
+                with self.assertRaisesRegex(ValueError, pattern):
+                    self.run_gate(phase)
+
+    def test_ordered_receipts_with_parallel_ci(self):
+        for second, field in enumerate(("preflight", "claim", "start", "ci_log",
+                                        "results", "acceptance", "readback", "runtime")):
+            rows = self.r[field] if field == "results" else [self.r[field]]
+            for row in rows:
+                row["utc"] = "2025-01-01T00:00:%02dZ" % second
+        self.run_gate("DONE")
+
     def test_foreign_proof(self):
         for k in ("start", "claim", "preflight", "runtime", "acceptance", "ci_log"):
             with self.subTest(k=k):
