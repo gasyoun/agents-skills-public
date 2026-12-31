@@ -52,4 +52,12 @@ python3 -B template/check.py input after
 
 **Передать DeepSeek**
 
-> Учебная проверка. Сверь номер, редакцию, первый шаг и резерв по [шаблону](https://github.com/gasyoun/agents-skills-public/blob/master/meta-harness/dots-end-to-end/template/PACK.md). Сравни ожидаемый вывод и rc. Запуск рабочих задач и слияние запрещены.
+```text
+Учебная проверка. Прочитай START.md
+https://github.com/gasyoun/dots/blob/verify/START.md
+
+Открой учебный пакет
+https://github.com/gasyoun/agents-skills-public/blob/master/meta-harness/dots-end-to-end/template/PACK.md
+
+Сверь номер, редакцию, первый шаг и резерв. Сравни ожидаемый вывод и rc. CLAIM/START, запуск рабочих задач и слияние запрещены.
+```
