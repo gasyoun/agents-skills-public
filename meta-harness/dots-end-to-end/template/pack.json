@@ -25,7 +25,7 @@
   "deploy": false,
   "assets": {
     "DEEPSEEK.md": "3d6bee767b9e76f69a10d6fed53983556c4d81b51cfab9bb6f4c5ed9bbc79f7c",
-    "PACK.md": "0fce57ad276de87b2411729787c164e6c0d84423a51ed8cd58ed8df322e38bad",
+    "PACK.md": "ac1b995ce8a0c598e5d2b7cce23f5789fa1dee889133a1b38343c8c637a30526",
     "check.py": "2ced1fff816d1bca3c8877525ad8c9d8e92dcf3ece0f410deaaadf42efd838d2",
     "registry.md": "c7c2cf47377882731e2c22ac05519cf75d6e6a87780dadda9a72c6e18f95885c"
   },
