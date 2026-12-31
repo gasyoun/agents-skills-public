@@ -1,5 +1,5 @@
 {
-  "pack_sha256": "db495a11c43a775c6556d222bd40a31f8fa97404acad2a5a040e940fb9b3e817",
+  "pack_sha256": "46261803d60f9f75505ac0fa5b4cff5cb38459c2f963ac886b05470d05d858e9",
   "owner": "author",
   "model": "deepseek-v4.1-flash",
   "provider": "opencode-go",
@@ -27,5 +27,6 @@
       "accessible": true,
       "free": true
     }
-  }
+  },
+  "package_id": "PKG-20250101-2"
 }

@@ -80,6 +80,16 @@ class FlashTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.view()
 
+    def test_foreign_snapshot_and_duplicate_steps(self):
+        self.s["package_id"] = "PKG-20250101-1"
+        with self.assertRaisesRegex(ValueError, "snapshot package"):
+            self.view()
+        self.s["package_id"] = self.data["package_id"]
+        self.data["tasks"][1]["step_id"] = self.data["tasks"][0]["step_id"]
+        self.save()
+        with self.assertRaisesRegex(ValueError, "step mismatch"):
+            self.view()
+
     def test_missing_steps(self):
         self.data["tasks"][0]["steps"] = []
         self.save()

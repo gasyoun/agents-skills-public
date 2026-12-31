@@ -1,5 +1,6 @@
 """Offline evidence checks. No network, credentials, dispatch or command execution."""
 import argparse
+import package_id
 import hashlib
 import json
 import re
@@ -96,6 +97,7 @@ def instant(value):
 def preview(root, state, now):
     data, tasks, digest = plan(root)
     need(data.get("profile") == PROFILE, "Flash profile required")
+    need(state.get("package_id") == data["package_id"], "wrong snapshot package ID")
     need(state["pack_sha256"] == digest, "stale pack")
     need(instant(state["observed"]) <= now < instant(state["expires"]), "stale clock")
     fields(state, "owner model provider")
@@ -123,20 +125,22 @@ def preview(root, state, now):
             ready.append(i)
     need(len(active) <= 1, "ambiguous attempts")
     ready.sort(key=lambda i: tasks[i]["difficulty"])
-    result = dict(pack_sha256=digest, training=data["training"], dispatch=False)
+    result = dict(package_id=data["package_id"], revision_code=data["revision_code"],
+                  pack_sha256=digest, training=data["training"], dispatch=False)
     if active:
         i = active[0]
         r = rows[i]
-        return dict(result, action="RECONCILE", id=i, attempt=r["attempt"], generation=r["generation"])
+        return dict(result, action="RECONCILE", id=i, step_id=tasks[i]["step_id"], attempt=r["attempt"], generation=r["generation"])
     if state["released"] is not True or not ready:
         return dict(result, action="HOLD", reason="release or eligible work missing")
     i = ready.pop(0)
     return dict(result, action="PREVIEW", task=tasks[i], reserves=ready[:2],
+                reserve_steps=[tasks[k]["step_id"] for k in ready[:2]],
                 shortage=max(0, 2-len(ready)), brief=data["deepseek"],
                 constraints={k: data[k] for k in ("permissions", "cost_limit", "stop", "environment")})
 
 
-def entry_task_ids(raw):
+def entry_task_ids(raw, visible_lines=None):
     """Read canonical task headings outside code fences and HTML comments."""
     text = raw.decode("utf-8")
     need(not re.search(r"[\v\f\x1c-\x1e\x85\u2028\u2029]", text),
@@ -166,6 +170,8 @@ def entry_task_ids(raw):
                 comment = True
             elif token == "-->" and comment:
                 comment = False
+        if visible_lines is not None:
+            visible_lines.append(visible.rstrip())
         heading = re.match(r"^### \[ \] ([^ |]+) \|", visible)
         if heading:
             ids.append(heading[1])
@@ -191,11 +197,25 @@ def plan(root, draft=None):
     raw = local(root, data["entry"]).read_bytes()
     if draft is not None:
         need(draft.read_bytes() == raw, "different draft")
-    ids = entry_task_ids(raw)
+    visible = []
+    ids = entry_task_ids(raw, visible)
     if data.get("profile") == PROFILE:
         need(ids == list(tasks), "entry order mismatch")
     else:
         need(len(ids) == len(tasks) and set(ids) == set(tasks), "entry/task mismatch")
+    identity = package_id.parse(visible, data.get("registration"))
+    number, steps, family, revision, url = identity
+    need(family == data.get("package_code") and revision == data.get("revision_code"),
+         "family or revision mismatch")
+    need("registry.md" in assets, "missing bound registry snapshot")
+    package_id.verify_registry(local(root, "registry.md").read_text(encoding="utf-8"),
+                               family, revision, number, url)
+    need(package_id.registration(data.get("registration"))[0] == data.get("package_id") == number,
+         "package ID mismatch")
+    need(steps == {k: t.get("step_id") for k, t in tasks.items()}, "package step mismatch")
+    brief = []
+    entry_task_ids(local(root, data["deepseek"]).read_bytes(), brief)
+    need(package_id.parse(brief, data["registration"]) == identity, "different brief")
     prior = set()
     for ident, task in tasks.items():
         fields(task, "owner reviewer reserve repo sha base scope outcome resume")
@@ -230,13 +250,19 @@ def plan(root, draft=None):
     return data, tasks, sha(source.read_bytes())
 
 
-def check(root, phase, receipt=None, task_id=None, draft=None):
+def check(root, phase, receipt=None, task_id=None, draft=None, registry=None):
     need(phase in PHASES, "bad phase")
     data, tasks, digest = plan(root, draft)
     if phase == "PLAN":
         return digest
     need(data.get("training") is not True, "training preview only")
+    need(not data["registration"]["html_url"].startswith("https://github.com/example/training/"),
+         "training registration cannot be issued")
+    need(registry is not None, "current START.md required via --registry")
+    package_id.verify_registry(registry.read_text(encoding="utf-8"), data["package_code"],
+                               data["revision_code"], data["package_id"], data["registration"]["html_url"])
     ev = read(receipt or root / "receipt.json")
+    need(ev.get("package_id") == data["package_id"], "wrong receipt package ID")
     need(ev["pack_sha256"] == digest, "stale pack")
     def proof(row):
         fields(row, "file sha256 utc")
@@ -267,6 +293,7 @@ def check(root, phase, receipt=None, task_id=None, draft=None):
             needed.update(tasks[i]["depends"])
     for i in tasks:
         if i in needed:
+            need(ev["tasks"][i].get("step_id") == tasks[i]["step_id"], "wrong receipt step ID")
             validate_step(tasks[i], ev["tasks"][i], phase if i == task_id else "MERGE",
                           data["deploy"], proof)
     return digest
@@ -356,6 +383,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("phase", choices=PHASES)
+    p.add_argument("--registry", type=Path, help="current trusted START.md, required after PLAN")
     p.add_argument("--receipt", type=Path)
     p.add_argument("--task")
     p.add_argument("--draft", type=Path)
@@ -367,7 +395,7 @@ def main():
             result = preview(a.root.resolve(), read(a.snapshot), datetime.now(timezone.utc))
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["action"] == "PREVIEW" else 2
-        digest = check(a.root.resolve(), a.phase, a.receipt, a.task, a.draft)
+        digest = check(a.root.resolve(), a.phase, a.receipt, a.task, a.draft, a.registry)
     except (ValueError, OSError, KeyError, TypeError, RecursionError, RuntimeError) as e:
         print("INCOMPLETE:", e, file=sys.stderr)
         return 2
