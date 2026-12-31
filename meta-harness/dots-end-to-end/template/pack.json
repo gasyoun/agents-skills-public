@@ -1,4 +1,10 @@
 {
+  "package_id": "PKG-20250101-2",
+  "registration": {
+    "id": 2,
+    "html_url": "https://github.com/example/training/issues/1#issuecomment-2",
+    "created_at": "2025-01-01T00:00:00Z"
+  },
   "schema": 1,
   "first_command": "python3 -B template/check.py input after",
   "first_expected": "rows=3",
@@ -18,9 +24,10 @@
   "prevention": "Keep duplicate and empty input regression controls",
   "deploy": false,
   "assets": {
-    "DEEPSEEK.md": "c5fd1e94ae77cdefaffabe5cf827204663b41b94a098625e4c5564b10c31fdd4",
-    "PACK.md": "1589b8cabc75971db5cf851741756fa2c8e3b845e53326376e9f8f5ac1465131",
-    "check.py": "2ced1fff816d1bca3c8877525ad8c9d8e92dcf3ece0f410deaaadf42efd838d2"
+    "DEEPSEEK.md": "3d6bee767b9e76f69a10d6fed53983556c4d81b51cfab9bb6f4c5ed9bbc79f7c",
+    "PACK.md": "0fce57ad276de87b2411729787c164e6c0d84423a51ed8cd58ed8df322e38bad",
+    "check.py": "2ced1fff816d1bca3c8877525ad8c9d8e92dcf3ece0f410deaaadf42efd838d2",
+    "registry.md": "c7c2cf47377882731e2c22ac05519cf75d6e6a87780dadda9a72c6e18f95885c"
   },
   "tasks": [
     {
@@ -82,7 +89,8 @@
         "Inspect the fixed input for INPUT",
         "Compare stdout and exit code for each case",
         "Record the result and the negative control"
-      ]
+      ],
+      "step_id": "PKG-20250101-2-01"
     },
     {
       "id": "LABEL",
@@ -143,7 +151,8 @@
         "Inspect the fixed input for LABEL",
         "Compare stdout and exit code for each case",
         "Record the result and the negative control"
-      ]
+      ],
+      "step_id": "PKG-20250101-2-02"
     },
     {
       "id": "EMPTY",
@@ -204,7 +213,8 @@
         "Inspect the fixed input for EMPTY",
         "Compare stdout and exit code for each case",
         "Record the result and the negative control"
-      ]
+      ],
+      "step_id": "PKG-20250101-2-03"
     },
     {
       "id": "COUNT",
@@ -281,12 +291,15 @@
         "Inspect the fixed input for COUNT",
         "Compare stdout and exit code for each case",
         "Record the result and the negative control"
-      ]
+      ],
+      "step_id": "PKG-20250101-2-04"
     }
   ],
   "profile": "deepseek-flash-v1",
   "training": true,
   "provider": "opencode-go",
   "model": "deepseek-v4.1-flash",
-  "beneficiary": "report editor"
+  "beneficiary": "report editor",
+  "package_code": "PK-D01-20250101-02",
+  "revision_code": "PK-D01-20250101-02-R01"
 }

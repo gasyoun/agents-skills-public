@@ -22,13 +22,21 @@ class PackTests(unittest.TestCase):
         self.task["checks"].append(dict(self.task["checks"][1], id="consumer", kind="consumer"))
         del self.task["not_applicable"]["consumer"]
         self.spec["deploy"] = True
+        self.spec["training"] = False
+        # Isolated test registry, distinct from the two public training entries.
+        self.spec["registration"]["html_url"] = self.spec["registration"]["html_url"].replace(
+            "example/training", "fixture/testing")
+        for name in ("PACK.md", "DEEPSEEK.md", "registry.md"):
+            p = self.root / name
+            p.write_text(p.read_text().replace("example/training", "fixture/testing"))
+            self.spec["assets"][name] = pack.sha(p.read_bytes())
         self.save()
         pin = self.task["sha"]
         def proof(name):
             raw = ("synthetic control " + name).encode()
             (self.root / name).write_bytes(raw)
             return dict(task="COUNT", attempt="a1", generation="g1", file=name, sha256=pack.sha(raw), utc="2025-01-01T00:00:00Z", sha=pin)
-        self.r = r = dict(attempt="a1", generation="g1", owner="author", sha=pin,
+        self.r = r = dict(step_id=self.task["step_id"], attempt="a1", generation="g1", owner="author", sha=pin,
                           ready=True, exclusive=True, claimed=True, expires="2099-01-01T00:00:00Z",
                           accepted=True, ci="PASS", reviewer="reviewer", executor_family="A",
                           reviewer_family="B", target=pin, installed=pin, effect="PASS",
@@ -41,7 +49,7 @@ class PackTests(unittest.TestCase):
             v.update(id=c["id"], argv=c["argv"], actual=c["expected"], rc=c["rc"],
                      executed=1, skipped=0, sha=self.task["base"] if c["kind"] == "before" else pin)
             r["results"].append(v)
-        self.ev = dict(pack_sha256=pack.sha((self.root / "pack.json").read_bytes()),
+        self.ev = dict(package_id=self.spec["package_id"], pack_sha256=pack.sha((self.root / "pack.json").read_bytes()),
                        cold=dict(proof("cold"), author="author", reader="reader", fresh_session=True,
                                  model="fixture", questions=[], status="PASS", first_command=self.spec["first_command"], rc=0, actual="count 2"),
                        tasks=dict(COUNT=r))
@@ -51,7 +59,7 @@ class PackTests(unittest.TestCase):
 
     def run_gate(self, phase):
         (self.root / "receipt.json").write_text(json.dumps(self.ev))
-        return pack.check(self.root, phase, task_id="COUNT")
+        return pack.check(self.root, phase, task_id="COUNT", registry=self.root / "registry.md")
 
     def test_reversed_receipts(self):
         later = "2025-01-01T00:00:01Z"
@@ -87,7 +95,12 @@ class PackTests(unittest.TestCase):
                     self.run_gate("DONE")
 
     def test_transitive(self):
-        self.spec["tasks"].insert(0, dict(self.task, id="PRE"))
+        pre_id = self.spec["package_id"] + "-02"
+        self.spec["tasks"].insert(0, dict(self.task, id="PRE", step_id=pre_id))
+        for name in ("entry", "deepseek"):
+            path = self.root / self.spec[name]
+            path.write_text(path.read_text() + "- Шаг PRE: " + pre_id + "\n")
+            self.spec["assets"][self.spec[name]] = pack.sha(path.read_bytes())
         self.task["depends"] = ["PRE"]
         path = self.root / self.spec["entry"]
         path.write_text(path.read_text(encoding="utf-8") +
@@ -100,6 +113,7 @@ class PackTests(unittest.TestCase):
             pre[name]["task"] = "PRE"
         for row in pre["results"]:
             row["task"] = "PRE"
+        pre["step_id"] = pre_id
         pre["reviewer_family"] = "A"
         self.ev["tasks"]["PRE"] = pre
         self.run_gate("PLAN")
@@ -292,6 +306,56 @@ class PackTests(unittest.TestCase):
             with self.subTest(entry=bad):
                 with self.assertRaisesRegex(ValueError, "entry order mismatch"):
                     pack.plan(root)
+
+    def test_registered_family_and_receipt_required(self):
+        with self.assertRaisesRegex(ValueError, "current START"):
+            pack.check(self.root, "PUBLISH")
+        self.ev["package_id"] = "PKG-20250101-2"
+        with self.assertRaisesRegex(ValueError, "receipt package"):
+            self.run_gate("PUBLISH")
+        self.ev["package_id"] = self.spec["package_id"]
+        self.r["step_id"] = self.spec["package_id"] + "-02"
+        with self.assertRaisesRegex(ValueError, "receipt step"):
+            self.run_gate("CLAIM")
+
+    def test_mismatched_registration(self):
+        for field in ("package_id", "package_code", "revision_code", "registration"):
+            old = self.spec.pop(field)
+            self.save()
+            with self.assertRaises(ValueError):
+                self.run_gate("PLAN")
+            self.spec[field] = old
+        self.spec["registration"]["id"] = True
+        self.save()
+        with self.assertRaises(ValueError):
+            self.run_gate("PLAN")
+
+    def test_foreign_or_hidden_id(self):
+        for name in ("PACK.md", "DEEPSEEK.md"):
+            path = self.root / name
+            src = path.read_text()
+            head = "- Номер пакета: " + self.spec["package_id"]
+            for bad in ("", "<!-- " + head + " -->", "```\n" + head + "\n```",
+                        head + "\n" + head, head + "0"):
+                path.write_text(src.replace(head, bad))
+                self.spec["assets"][name] = pack.sha(path.read_bytes())
+                self.save()
+                with self.assertRaises(ValueError):
+                    self.run_gate("PLAN")
+            path.write_text(src)
+            self.spec["assets"][name] = pack.sha(path.read_bytes())
+
+    def test_duplicate_stale_or_hidden_registry(self):
+        p = self.root / "registry.md"
+        table = p.read_text()
+        row = table.splitlines()[-1]
+        for bad in ("", table+row, table.replace("R01","R02"), table.replace("#issuecomment-1","#issuecomment-2"),
+                    table+row.replace("PK-D01","PK-D02"), "```\n"+table+"```", "<!--\n"+table+"-->"):
+            p.write_text(bad)
+            self.spec["assets"][p.name] = pack.sha(p.read_bytes())
+            self.save()
+            with self.assertRaises(ValueError):
+                self.run_gate("PLAN")
 
     def test_duplicate(self):
         (self.root / "pack.json").write_text('{"id": 1, "id": 2}')

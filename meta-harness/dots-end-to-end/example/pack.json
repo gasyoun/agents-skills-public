@@ -1,4 +1,10 @@
 {
+  "package_id": "PKG-20250101-1",
+  "registration": {
+    "id": 1,
+    "html_url": "https://github.com/example/training/issues/1#issuecomment-1",
+    "created_at": "2025-01-01T00:00:00Z"
+  },
   "schema": 1,
   "first_command": "python3 -B example/replay.py after",
   "first_expected": "count 2",
@@ -18,9 +24,10 @@
   "prevention": "Keep duplicate and empty input regression controls",
   "deploy": false,
   "assets": {
-    "DEEPSEEK.md": "4fa265cccfab762a7e6410524cc5c66f6ddc3b2a4b346f68a69d48f9c1295e57",
-    "PACK.md": "cd489942f06d514262c7f6ac5e26e708ae0fca9a06164167bceaccb53f992421",
-    "replay.py": "479f998a3b6a549751726da9022e43e0c2502482b76e8bd8dcc4da0b1a1d5f56"
+    "DEEPSEEK.md": "9bb1a07997084416dffd65bc6e639bc8b52d1863b76908454218eb145b9d4af8",
+    "PACK.md": "e9bede0b998be75b28fd4a7e79af54843841bffb57705d2e39b329c8b62cdec3",
+    "replay.py": "479f998a3b6a549751726da9022e43e0c2502482b76e8bd8dcc4da0b1a1d5f56",
+    "registry.md": "95c5636a51477621d0a506e03c9d274cc1e5fc9797af6fdf4f611b0235b59e79"
   },
   "tasks": [
     {
@@ -83,7 +90,11 @@
           "fixture": "replay.py",
           "cwd": "."
         }
-      ]
+      ],
+      "step_id": "PKG-20250101-1-01"
     }
-  ]
+  ],
+  "training": true,
+  "package_code": "PK-D01-20250101-01",
+  "revision_code": "PK-D01-20250101-01-R01"
 }
